@@ -43,7 +43,7 @@ def _error(status: int, kind: str, anthropic: bool = False) -> JSONResponse:
     return JSONResponse(body, status_code=status, headers={"retry-after": "1"})
 
 
-async def _deliver(events: list[bytes], scenario: str) -> "AsyncIterator[bytes]":  # noqa: F821
+async def _deliver(events: list[bytes], scenario: str):
     if scenario == "split":
         blob = b"".join(events)
         for i in range(0, len(blob), 7):

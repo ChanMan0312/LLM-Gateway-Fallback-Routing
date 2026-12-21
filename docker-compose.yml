@@ -14,6 +14,24 @@ services:
       test: ["CMD-SHELL", "pg_isready -U gateway"]
       interval: 3s
       retries: 20
+  
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    # environment:
+    #   - TERM=linux
+    #   - GF_PLUGINS_PREINSTALL=grafana-clock-panel,grafana-polystat-panel
+    ports:
+      - '3000:3000'
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml
+      - ./grafana/dashboards.yaml:/etc/grafana/provisioning/dashboards/dashboards.yaml:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
 
   gateway:
     build: .
@@ -36,3 +54,4 @@ services:
 
 volumes:
   pgdata:
+  grafana-data:

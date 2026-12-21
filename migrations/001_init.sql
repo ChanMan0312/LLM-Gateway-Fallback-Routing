@@ -265,3 +265,11 @@ END $$;
 
 -- Create the first partitions right away.
 SELECT ensure_llm_requests_partitions(3);
+
+
+-- Create read only user for grafana
+CREATE ROLE grafana_ro LOGIN PASSWORD 'grafana_ro';
+GRANT CONNECT ON DATABASE gateway TO grafana_ro;
+GRANT USAGE ON SCHEMA public TO grafana_ro;
+-- virtual_keys is deliberately left out (it holds key hashes)
+GRANT SELECT ON llm_requests, usage_hourly, model_prices, teams, projects TO grafana_ro;

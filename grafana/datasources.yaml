@@ -1,0 +1,16 @@
+apiVersion: 1
+
+datasources:
+  - name: gateway
+    uid: gateway
+    type: postgres
+    isDefault: true
+    url: db:5432
+    user: grafana_ro
+    secureJsonData:
+      password: grafana_ro
+    jsonData:
+      database: gateway
+      sslmode: disable
+      postgresVersion: 1600   # Postgres 16
+      timescaledb: false
