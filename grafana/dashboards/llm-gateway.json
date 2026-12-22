@@ -268,7 +268,7 @@
       "id": 4,
       "type": "stat",
       "title": "Error rate",
-      "description": "HTTP status >= 400, or an error reported inside a stream.",
+      "description": "Provider errors: HTTP status >= 400, or an error reported inside a stream. Requests the gateway refused (rate limit, budget, model) are shown separately below.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "gateway"
@@ -289,7 +289,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT coalesce(count(*) FILTER (WHERE status_code >= 400 OR error_type IS NOT NULL)::float / nullif(count(*), 0), 0) AS error_rate FROM llm_requests WHERE $__timeFilter(ts) AND team IN ($team) AND model IN ($model)"
+          "rawSql": "SELECT coalesce(count(*) FILTER (WHERE (status_code >= 400 OR error_type IS NOT NULL) AND coalesce(error_type, '') NOT IN ('rate_limited', 'budget_exceeded', 'model_not_allowed', 'model_not_priced'))::float / nullif(count(*), 0), 0) AS error_rate FROM llm_requests WHERE $__timeFilter(ts) AND team IN ($team) AND model IN ($model)"
         }
       ],
       "fieldConfig": {
@@ -610,7 +610,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(ts, $__interval),\n       CASE WHEN client_disconnected THEN 'client disconnected'\n            WHEN status_code >= 400 OR error_type IS NOT NULL THEN 'error' ELSE 'ok' END AS outcome,\n       count(*) AS requests\nFROM llm_requests WHERE $__timeFilter(ts) AND team IN ($team) AND model IN ($model) GROUP BY 1, 2 ORDER BY 1"
+          "rawSql": "SELECT $__timeGroupAlias(ts, $__interval),\n       CASE WHEN error_type IN ('rate_limited', 'budget_exceeded', 'model_not_allowed', 'model_not_priced') THEN 'blocked by gateway'\n            WHEN client_disconnected THEN 'client disconnected'\n            WHEN status_code >= 400 OR error_type IS NOT NULL THEN 'error' ELSE 'ok' END AS outcome,\n       count(*) AS requests\nFROM llm_requests WHERE $__timeFilter(ts) AND team IN ($team) AND model IN ($model) GROUP BY 1, 2 ORDER BY 1"
         }
       ],
       "fieldConfig": {
@@ -903,7 +903,7 @@
     {
       "id": 14,
       "type": "table",
-      "title": "Errors by type",
+      "title": "Provider errors by type",
       "description": "",
       "datasource": {
         "type": "grafana-postgresql-datasource",
@@ -925,7 +925,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT provider, status_code, coalesce(error_type, '-') AS error_type, count(*) AS requests, max(ts) AS last_seen\nFROM llm_requests WHERE $__timeFilter(ts) AND team IN ($team) AND model IN ($model) AND (status_code >= 400 OR error_type IS NOT NULL)\nGROUP BY 1, 2, 3 ORDER BY requests DESC LIMIT 50"
+          "rawSql": "SELECT provider, status_code, coalesce(error_type, '-') AS error_type, count(*) AS requests, max(ts) AS last_seen\nFROM llm_requests WHERE $__timeFilter(ts) AND team IN ($team) AND model IN ($model) AND (status_code >= 400 OR error_type IS NOT NULL) AND coalesce(error_type, '') NOT IN ('rate_limited', 'budget_exceeded', 'model_not_allowed', 'model_not_priced')\nGROUP BY 1, 2, 3 ORDER BY requests DESC LIMIT 50"
         }
       ],
       "fieldConfig": {
@@ -1062,6 +1062,123 @@
             ]
           }
         ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 16,
+      "type": "bargauge",
+      "title": "Budget used this month",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "gateway"
+      },
+      "description": "Current calendar month (UTC), from the running counters. Shows every team, project and key that has a budget.",
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 46
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "gateway"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT scope || ': ' || label AS budget, used_fraction FROM budget_status WHERE limit_usd IS NOT NULL ORDER BY used_fraction DESC NULLS LAST LIMIT 30"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.8
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true
+        }
+      }
+    },
+    {
+      "id": 17,
+      "type": "table",
+      "title": "Requests refused by the gateway",
+      "description": "rate_limited, budget_exceeded, model_not_allowed, model_not_priced. Logging is sampled to one row per key and reason per second, so 'refused' undercounts a sustained flood.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "gateway"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 46,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "gateway"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT team, project, error_type AS reason, count(*) AS refused, max(ts) AS last_seen\nFROM llm_requests WHERE $__timeFilter(ts) AND team IN ($team) AND model IN ($model) AND error_type IN ('rate_limited', 'budget_exceeded', 'model_not_allowed', 'model_not_priced')\nGROUP BY 1, 2, 3 ORDER BY refused DESC LIMIT 50"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
       },
       "options": {
         "showHeader": true,
