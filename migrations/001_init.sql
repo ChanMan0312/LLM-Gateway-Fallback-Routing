@@ -1,18 +1,25 @@
 -- =============================================================================
--- LLM Gateway - initial schema (PostgreSQL 14+)
+-- LLM Gateway: complete schema (PostgreSQL 14+). One file, safe to run repeatedly.
 --
---   config tables : teams, projects, virtual_keys, model_prices
---   event table   : llm_requests   (range-partitioned by month on ts)
---   rollup table  : usage_hourly   (what dashboards and budget checks read)
---
--- Run automatically by docker-compose (mounted into /docker-entrypoint-initdb.d),
--- or manually:  psql "$DATABASE_URL" -f migrations/001_init.sql
+--   Fresh database : docker-compose runs this automatically (migrations/ is mounted into
+--                    /docker-entrypoint-initdb.d), or:  psql "$DATABASE_URL" -f migrations/001_init.sql
+--   config tables  : teams, projects, virtual_keys, model_prices
+--   event table    : llm_requests    (range-partitioned by month on ts)
+--   rollups        : usage_hourly    (dashboards)  and  budget_usage  (budget enforcement)
+--   budgets        : budget_usage, budget_alerts, budget_status (view), rebuild_budget_usage()
+--   access         : grafana_ro      (read-only role for Grafana)
 -- =============================================================================
 
+SET client_min_messages = warning;   -- hide "already exists, skipping" notices on re-runs
 
+-- ---------------------------------------------------------------------------
+-- Organization + keys. Team and project come from the key; budgets can be set at three
+-- levels (key, project, team) and a request must fit under all that apply.
+-- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS teams (
     id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     name        text NOT NULL UNIQUE,
+    monthly_budget_usd numeric(14,4),             -- NULL = unlimited, 0 = block all spend
     created_at  timestamptz NOT NULL DEFAULT now()
 );
 
@@ -20,6 +27,7 @@ CREATE TABLE IF NOT EXISTS projects (
     id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     team_id     uuid NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
     name        text NOT NULL,
+    monthly_budget_usd numeric(14,4),             -- NULL = unlimited, 0 = block all spend
     created_at  timestamptz NOT NULL DEFAULT now(),
     UNIQUE (team_id, name)
 );
@@ -31,7 +39,8 @@ CREATE TABLE IF NOT EXISTS virtual_keys (
     team_id             uuid REFERENCES teams(id),
     project_id          uuid REFERENCES projects(id),
     owner_label         text,
-    monthly_budget_usd  numeric(14,4),                -- NULL = unlimited
+    name                text,                         -- human label, e.g. 'autocomplete-prod'
+    monthly_budget_usd  numeric(14,4),                -- NULL = unlimited, 0 = block all spend
     rate_limit_rpm      integer,                      -- NULL = unlimited
     allowed_models      text[],                       -- NULL = all
     expires_at          timestamptz,
@@ -96,6 +105,8 @@ CREATE TABLE IF NOT EXISTS llm_requests (
     environment         text,
     tags                jsonb       NOT NULL DEFAULT '{}'::jsonb,
     virtual_key_id      uuid,
+    team_id             uuid,                         -- stable ids next to the names above,
+    project_id          uuid,                         -- so spend survives a rename
 
     -- what
     provider            text        NOT NULL,
@@ -263,13 +274,104 @@ BEGIN
     RETURN v_rows;
 END $$;
 
+-- ---------------------------------------------------------------------------
+-- Budgets. Running spend per scope and calendar month (UTC). The gateway's writer updates this in
+-- the SAME TRANSACTION that inserts the events, so it can never disagree with llm_requests
+-- (apart from spilled events). Budget checks read this instead of scanning raw events.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS budget_usage (
+    scope         text          NOT NULL CHECK (scope IN ('key', 'project', 'team')),
+    scope_id      uuid          NOT NULL,
+    period_start  date          NOT NULL,                  -- first day of the month, UTC
+    spent_usd     numeric(16,8) NOT NULL DEFAULT 0,
+    updated_at    timestamptz   NOT NULL DEFAULT now(),
+    PRIMARY KEY (scope, scope_id, period_start)
+);
+
+-- One row per (scope, month, threshold) so an alert fires once, even across restarts and instances.
+CREATE TABLE IF NOT EXISTS budget_alerts (
+    scope         text          NOT NULL,
+    scope_id      uuid          NOT NULL,
+    period_start  date          NOT NULL,
+    threshold     numeric(4,2)  NOT NULL,                  -- 0.80 = 80% of the limit
+    label         text          NOT NULL,
+    spent_usd     numeric(16,8) NOT NULL,
+    limit_usd     numeric(14,4) NOT NULL,
+    created_at    timestamptz   NOT NULL DEFAULT now(),
+    PRIMARY KEY (scope, scope_id, period_start, threshold)
+);
+
+-- Current-month budget picture for every team, project and (non-revoked) key.
+-- Contains no key hashes, so it is safe to expose to Grafana.
+CREATE OR REPLACE VIEW budget_status AS
+WITH p AS (SELECT date_trunc('month', now() AT TIME ZONE 'UTC')::date AS period_start),
+rows AS (
+    SELECT 'team'::text AS scope, t.id AS scope_id, t.name AS label,
+           t.monthly_budget_usd AS limit_usd, coalesce(u.spent_usd, 0) AS spent_usd
+    FROM teams t CROSS JOIN p
+    LEFT JOIN budget_usage u ON u.scope = 'team' AND u.scope_id = t.id AND u.period_start = p.period_start
+    UNION ALL
+    SELECT 'project', pr.id, t.name || '/' || pr.name, pr.monthly_budget_usd, coalesce(u.spent_usd, 0)
+    FROM projects pr JOIN teams t ON t.id = pr.team_id CROSS JOIN p
+    LEFT JOIN budget_usage u ON u.scope = 'project' AND u.scope_id = pr.id AND u.period_start = p.period_start
+    UNION ALL
+    SELECT 'key', k.id, coalesce(k.name, k.key_prefix), k.monthly_budget_usd, coalesce(u.spent_usd, 0)
+    FROM virtual_keys k CROSS JOIN p
+    LEFT JOIN budget_usage u ON u.scope = 'key' AND u.scope_id = k.id AND u.period_start = p.period_start
+    WHERE k.revoked_at IS NULL
+)
+SELECT scope, scope_id, label, limit_usd, spent_usd,
+       CASE WHEN limit_usd > 0 THEN round(spent_usd / limit_usd, 4) END AS used_fraction
+FROM rows;
+
+-- Rebuilds one month of counters from the raw events (same rule as the live writer: only cost > 0). Use it to repair drift, e.g. after
+-- replaying spilled events or recomputing costs after a price fix.
+CREATE OR REPLACE FUNCTION rebuild_budget_usage(
+    p_period date DEFAULT date_trunc('month', now() AT TIME ZONE 'UTC')::date)
+RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE
+    v_from timestamptz := p_period::timestamp AT TIME ZONE 'UTC';
+    v_to   timestamptz := (p_period + interval '1 month')::timestamp AT TIME ZONE 'UTC';
+    v_rows bigint;
+BEGIN
+    DELETE FROM budget_usage WHERE period_start = p_period;
+    INSERT INTO budget_usage (scope, scope_id, period_start, spent_usd)
+    SELECT s.scope, s.id, p_period, sum(s.cost)
+    FROM (
+        SELECT 'key'::text AS scope, virtual_key_id AS id, cost_usd AS cost FROM llm_requests
+          WHERE ts >= v_from AND ts < v_to AND virtual_key_id IS NOT NULL AND cost_usd > 0
+        UNION ALL
+        SELECT 'project', project_id, cost_usd FROM llm_requests
+          WHERE ts >= v_from AND ts < v_to AND project_id IS NOT NULL AND cost_usd > 0
+        UNION ALL
+        SELECT 'team', team_id, cost_usd FROM llm_requests
+          WHERE ts >= v_from AND ts < v_to AND team_id IS NOT NULL AND cost_usd > 0
+    ) s
+    GROUP BY s.scope, s.id;
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    RETURN v_rows;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- Read-only role for Grafana. Created once; an existing role is left untouched, so a
+-- password you changed is never reset. The default password is for local development:
+-- change it in production (ALTER ROLE grafana_ro PASSWORD '...') and in grafana/datasources.yaml.
+-- virtual_keys is deliberately NOT granted (it holds key hashes). Granting on the
+-- partitioned parent covers every current and future monthly partition.
+-- ---------------------------------------------------------------------------
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'grafana_ro') THEN
+    CREATE ROLE grafana_ro LOGIN PASSWORD 'grafana_ro';
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  EXECUTE format('GRANT CONNECT ON DATABASE %I TO grafana_ro', current_database());
+END $$;
+GRANT USAGE ON SCHEMA public TO grafana_ro;
+GRANT SELECT ON llm_requests, usage_hourly, model_prices, teams, projects, budget_status, budget_alerts TO grafana_ro;
+
 -- Create the first partitions right away.
 SELECT ensure_llm_requests_partitions(3);
-
-
--- Create read only user for grafana
-CREATE ROLE grafana_ro LOGIN PASSWORD 'grafana_ro';
-GRANT CONNECT ON DATABASE gateway TO grafana_ro;
-GRANT USAGE ON SCHEMA public TO grafana_ro;
--- virtual_keys is deliberately left out (it holds key hashes)
-GRANT SELECT ON llm_requests, usage_hourly, model_prices, teams, projects TO grafana_ro;
