@@ -14,11 +14,35 @@ import dataclasses
 import json
 import logging
 import os
+from collections import defaultdict
+from datetime import date, timezone
+from decimal import Decimal
 from typing import Optional
 
 from .events import COLUMNS, UsageEvent
 
 log = logging.getLogger("gateway.writer")
+
+_BUDGET_UPSERT = """
+INSERT INTO budget_usage (scope, scope_id, period_start, spent_usd) VALUES ($1, $2, $3, $4)
+ON CONFLICT (scope, scope_id, period_start)
+DO UPDATE SET spent_usd = budget_usage.spent_usd + EXCLUDED.spent_usd, updated_at = now()
+"""
+
+
+def budget_rows(batch: list[UsageEvent]) -> list[tuple]:
+    """Sum cost per (scope, id, month). Rows are sorted so that concurrent writers always lock
+    them in the same order (no deadlocks). Events without a cost or identity add nothing."""
+    agg: dict[tuple, Decimal] = defaultdict(Decimal)
+    for e in batch:
+        if not e.cost_usd:
+            continue
+        ts = e.ts.astimezone(timezone.utc)
+        period = date(ts.year, ts.month, 1)
+        for scope, sid in (("key", e.virtual_key_id), ("project", e.project_id), ("team", e.team_id)):
+            if sid is not None:
+                agg[(scope, sid, period)] += e.cost_usd
+    return [(*k, amount) for k, amount in sorted(agg.items(), key=lambda kv: (kv[0][0], str(kv[0][1]), kv[0][2]))]
 
 
 class EventWriter:
@@ -89,11 +113,17 @@ class EventWriter:
 
     async def _flush(self, batch: list[UsageEvent]) -> None:
         records = [e.as_record() for e in batch]
+        rows = budget_rows(batch)
         for attempt in range(1, 4):
             try:
                 async with self._pool.acquire() as conn:
-                    # COPY is the fastest way to bulk-insert, and works on partitioned tables
-                    await conn.copy_records_to_table("llm_requests", records=records, columns=COLUMNS)
+                    # Events and budget counters commit together or not at all, so the running totals
+                    # can never drift from the events they summarize.
+                    async with conn.transaction():
+                        # COPY is the fastest way to bulk-insert, and works on partitioned tables
+                        await conn.copy_records_to_table("llm_requests", records=records, columns=COLUMNS)
+                        if rows:
+                            await conn.executemany(_BUDGET_UPSERT, rows)
                 self.written += len(records)
                 return
             except Exception as exc:  # noqa: BLE001

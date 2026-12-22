@@ -26,3 +26,17 @@ async def maintenance_loop(pool, pricebook, settings) -> None:
             raise
         except Exception:  # noqa: BLE001
             log.exception("maintenance cycle failed; will retry")
+
+
+async def budget_loop(budgets, rate_limiter, settings) -> None:
+    """Keeps in-memory budget totals in sync with the database and frees stale state."""
+    while True:
+        await asyncio.sleep(settings.budget_refresh_interval_s)
+        try:
+            await budgets.refresh()
+            budgets.sweep()
+            rate_limiter.sweep()
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            log.exception("budget refresh failed; will retry")

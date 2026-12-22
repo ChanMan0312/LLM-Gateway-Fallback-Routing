@@ -32,6 +32,8 @@ class UsageEvent:
     environment: str | None
     tags: dict[str, Any]
     virtual_key_id: uuid.UUID | None
+    team_id: uuid.UUID | None
+    project_id: uuid.UUID | None
     provider: str
     endpoint: str
     model: str
@@ -67,6 +69,8 @@ class Attribution:
     environment: str | None = None
     tags: dict[str, str] = field(default_factory=dict)
     virtual_key_id: uuid.UUID | None = None
+    team_id: uuid.UUID | None = None
+    project_id: uuid.UUID | None = None
 
     @classmethod
     def from_headers(cls, headers) -> "Attribution":

@@ -40,6 +40,18 @@ class Settings:
 
     log_level: str = "INFO"
 
+    # Step 4/5: identity, limits and budgets
+    auth_mode: str = "required"             # "required": virtual keys needed | "off": header attribution, no limits
+    admin_token: str | None = None          # enables /admin/*; unset = admin API disabled
+    key_prefix: str = "gw-"
+    key_cache_ttl_s: float = 30.0           # how long a key's settings are cached (= max revoke/limit-change lag)
+    budget_refresh_interval_s: float = 15.0
+    budget_fail_open: bool = True           # let requests through if the budget store is unreachable
+    unpriced_model_policy: str = "allow"    # "block": refuse budgeted requests for models missing from model_prices
+    default_rate_limit_rpm: int | None = None
+    alert_webhook_url: str | None = None    # optional: POSTed when a budget crosses 80% / 100%
+    blocked_log_interval_s: float = 1.0     # at most one logged event per (key, reason) per interval
+
     @classmethod
     def from_env(cls) -> "Settings":
         d = cls()
@@ -61,4 +73,14 @@ class Settings:
             partition_months_ahead=int(os.getenv("PARTITION_MONTHS_AHEAD", d.partition_months_ahead)),
             price_refresh_interval_s=float(os.getenv("PRICE_REFRESH_INTERVAL_S", d.price_refresh_interval_s)),
             log_level=os.getenv("LOG_LEVEL", d.log_level),
+            auth_mode=os.getenv("AUTH_MODE", d.auth_mode).strip().lower(),
+            admin_token=os.getenv("ADMIN_TOKEN") or None,
+            key_prefix=os.getenv("KEY_PREFIX", d.key_prefix),
+            key_cache_ttl_s=float(os.getenv("KEY_CACHE_TTL_S", d.key_cache_ttl_s)),
+            budget_refresh_interval_s=float(os.getenv("BUDGET_REFRESH_INTERVAL_S", d.budget_refresh_interval_s)),
+            budget_fail_open=_bool("BUDGET_FAIL_OPEN", d.budget_fail_open),
+            unpriced_model_policy=os.getenv("UNPRICED_MODEL_POLICY", d.unpriced_model_policy).strip().lower(),
+            default_rate_limit_rpm=int(os.environ["DEFAULT_RATE_LIMIT_RPM"]) if os.getenv("DEFAULT_RATE_LIMIT_RPM") else None,
+            alert_webhook_url=os.getenv("ALERT_WEBHOOK_URL") or None,
+            blocked_log_interval_s=float(os.getenv("BLOCKED_LOG_INTERVAL_S", d.blocked_log_interval_s)),
         )

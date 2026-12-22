@@ -37,13 +37,18 @@ def _resolved(model: str) -> str:
     return {"gpt-4o-mini": "gpt-4o-mini-2024-07-18", "gpt-4o": "gpt-4o-2024-08-06"}.get(model, model)
 
 
+def _echo(request: Request) -> dict:
+    """Reports which credential reached the 'provider' (proves the gateway never forwards its own keys)."""
+    return {"x-mock-saw-auth": request.headers.get("authorization") or request.headers.get("x-api-key") or ""}
+
+
 def _error(status: int, kind: str, anthropic: bool = False) -> JSONResponse:
     err = {"type": kind, "message": f"mock {kind}"}
     body = {"type": "error", "error": err} if anthropic else {"error": {**err, "code": kind}}
     return JSONResponse(body, status_code=status, headers={"retry-after": "1"})
 
 
-async def _deliver(events: list[bytes], scenario: str):
+async def _deliver(events: list[bytes], scenario: str) -> "AsyncIterator[bytes]":  # noqa: F821
     if scenario == "split":
         blob = b"".join(events)
         for i in range(0, len(blob), 7):
@@ -75,8 +80,9 @@ async def chat(request: Request):
     base = {"id": "chatcmpl-mock", "created": int(time.time()), "model": model}
 
     if not body.get("stream"):
-        return {**base, "object": "chat.completion", "usage": usage,
-                "choices": [{"index": 0, "message": {"role": "assistant", "content": REPLY}, "finish_reason": "stop"}]}
+        return JSONResponse({**base, "object": "chat.completion", "usage": usage,
+                             "choices": [{"index": 0, "message": {"role": "assistant", "content": REPLY}, "finish_reason": "stop"}]},
+                            headers=_echo(request))
 
     include_usage = bool((body.get("stream_options") or {}).get("include_usage"))
     chunk = {**base, "object": "chat.completion.chunk"}
@@ -88,7 +94,7 @@ async def chat(request: Request):
     if include_usage:
         events.append(_sse({**chunk, "choices": [], "usage": usage}))
     events.append(_sse("[DONE]"))
-    return StreamingResponse(_deliver(events, sc), media_type="text/event-stream")
+    return StreamingResponse(_deliver(events, sc), media_type="text/event-stream", headers=_echo(request))
 
 
 @app.post("/v1/embeddings")
@@ -115,9 +121,9 @@ async def messages(request: Request):
     usage_in = {"input_tokens": prompt - cache_read, "cache_creation_input_tokens": 0, "cache_read_input_tokens": cache_read}
 
     if not body.get("stream"):
-        return {"id": "msg_mock", "type": "message", "role": "assistant", "model": model,
-                "content": [{"type": "text", "text": REPLY}], "stop_reason": "end_turn",
-                "usage": {**usage_in, "output_tokens": len(WORDS)}}
+        return JSONResponse({"id": "msg_mock", "type": "message", "role": "assistant", "model": model,
+                             "content": [{"type": "text", "text": REPLY}], "stop_reason": "end_turn",
+                             "usage": {**usage_in, "output_tokens": len(WORDS)}}, headers=_echo(request))
 
     events = [
         _sse({"type": "message_start", "message": {"id": "msg_mock", "type": "message", "role": "assistant", "model": model,
@@ -132,4 +138,4 @@ async def messages(request: Request):
         _sse({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": len(WORDS)}}, "message_delta"),
         _sse({"type": "message_stop"}, "message_stop"),
     ]
-    return StreamingResponse(_deliver(events, sc), media_type="text/event-stream")
+    return StreamingResponse(_deliver(events, sc), media_type="text/event-stream", headers=_echo(request))
