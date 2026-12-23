@@ -1,9 +1,9 @@
-"""Rate limiting and budget tracking (step 5).
+"""Rate limiting and budget tracking.
 
 Both are deliberately small, in-process and dependency-free so they are easy to reason about
 and test. The trade-off is that state lives in ONE gateway process: with N workers/replicas a
 rate limit is effectively N x higher, and budgets lag by the refresh interval. A shared store
-(Redis) is the next step if you need exact cross-process enforcement.
+(Redis) is the next step for shared, cross-process enforcement.
 """
 from __future__ import annotations
 
@@ -22,8 +22,6 @@ log = logging.getLogger("gateway.limits")
 Scope = tuple[str, uuid.UUID]          # ("key" | "project" | "team", id)
 ALERT_THRESHOLDS = (Decimal("0.80"), Decimal("1.00"))
 
-
-# ------------------------------------------------------------------------------ rate limiting
 @dataclass(frozen=True)
 class RateDecision:
     allowed: bool

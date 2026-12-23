@@ -106,7 +106,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT coalesce(sum(cost_usd), 0) AS spend FROM llm_requests WHERE $__timeFilter(ts) AND team IN ($team) AND model IN ($model)"
+          "rawSql": "SELECT coalesce(sum(cost_usd), 0) AS spend FROM llm_requests WHERE $__timeFilter(ts) AND team = ANY(ARRAY[$team]::text[]) AND model = ANY(ARRAY[$model]::text[])"
         }
       ],
       "fieldConfig": {
@@ -167,7 +167,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT count(*) AS requests FROM llm_requests WHERE $__timeFilter(ts) AND team IN ($team) AND model IN ($model)"
+          "rawSql": "SELECT count(*) AS requests FROM llm_requests WHERE $__timeFilter(ts) AND team = ANY(ARRAY[$team]::text[]) AND model = ANY(ARRAY[$model]::text[])"
         }
       ],
       "fieldConfig": {
@@ -228,7 +228,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT coalesce(sum(input_tokens + cached_tokens + cache_write_tokens + output_tokens), 0) AS tokens FROM llm_requests WHERE $__timeFilter(ts) AND team IN ($team) AND model IN ($model)"
+          "rawSql": "SELECT coalesce(sum(input_tokens + cached_tokens + cache_write_tokens + output_tokens), 0) AS tokens FROM llm_requests WHERE $__timeFilter(ts) AND team = ANY(ARRAY[$team]::text[]) AND model = ANY(ARRAY[$model]::text[])"
         }
       ],
       "fieldConfig": {
@@ -289,7 +289,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT coalesce(count(*) FILTER (WHERE (status_code >= 400 OR error_type IS NOT NULL) AND coalesce(error_type, '') NOT IN ('rate_limited', 'budget_exceeded', 'model_not_allowed', 'model_not_priced'))::float / nullif(count(*), 0), 0) AS error_rate FROM llm_requests WHERE $__timeFilter(ts) AND team IN ($team) AND model IN ($model)"
+          "rawSql": "SELECT coalesce(count(*) FILTER (WHERE (status_code >= 400 OR error_type IS NOT NULL) AND coalesce(error_type, '') NOT IN ('rate_limited', 'budget_exceeded', 'model_not_allowed', 'model_not_priced'))::float / nullif(count(*), 0), 0) AS error_rate FROM llm_requests WHERE $__timeFilter(ts) AND team = ANY(ARRAY[$team]::text[]) AND model = ANY(ARRAY[$model]::text[])"
         }
       ],
       "fieldConfig": {
@@ -358,7 +358,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT coalesce(avg(latency_ms), 0) AS avg_latency FROM llm_requests WHERE $__timeFilter(ts) AND team IN ($team) AND model IN ($model) AND status_code < 400"
+          "rawSql": "SELECT coalesce(avg(latency_ms), 0) AS avg_latency FROM llm_requests WHERE $__timeFilter(ts) AND team = ANY(ARRAY[$team]::text[]) AND model = ANY(ARRAY[$model]::text[]) AND status_code < 400"
         }
       ],
       "fieldConfig": {
@@ -419,7 +419,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT count(*) AS unpriced FROM llm_requests WHERE $__timeFilter(ts) AND team IN ($team) AND model IN ($model) AND cost_usd IS NULL"
+          "rawSql": "SELECT count(*) AS unpriced FROM llm_requests WHERE $__timeFilter(ts) AND team = ANY(ARRAY[$team]::text[]) AND model = ANY(ARRAY[$model]::text[]) AND cost_usd IS NULL"
         }
       ],
       "fieldConfig": {
@@ -485,7 +485,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(ts, $__interval), team, coalesce(sum(cost_usd), 0) AS cost_usd FROM llm_requests WHERE $__timeFilter(ts) AND team IN ($team) AND model IN ($model) GROUP BY 1, 2 ORDER BY 1"
+          "rawSql": "SELECT $__timeGroupAlias(ts, $__interval), team, coalesce(sum(cost_usd), 0) AS cost_usd FROM llm_requests WHERE $__timeFilter(ts) AND team = ANY(ARRAY[$team]::text[]) AND model = ANY(ARRAY[$model]::text[]) GROUP BY 1, 2 ORDER BY 1"
         }
       ],
       "fieldConfig": {
@@ -545,7 +545,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT model, coalesce(sum(cost_usd), 0) AS cost_usd FROM llm_requests WHERE $__timeFilter(ts) AND team IN ($team) AND model IN ($model) GROUP BY 1 ORDER BY 2 DESC"
+          "rawSql": "SELECT model, coalesce(sum(cost_usd), 0) AS cost_usd FROM llm_requests WHERE $__timeFilter(ts) AND team = ANY(ARRAY[$team]::text[]) AND model = ANY(ARRAY[$model]::text[]) GROUP BY 1 ORDER BY 2 DESC"
         }
       ],
       "fieldConfig": {
@@ -610,7 +610,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(ts, $__interval),\n       CASE WHEN error_type IN ('rate_limited', 'budget_exceeded', 'model_not_allowed', 'model_not_priced') THEN 'blocked by gateway'\n            WHEN client_disconnected THEN 'client disconnected'\n            WHEN status_code >= 400 OR error_type IS NOT NULL THEN 'error' ELSE 'ok' END AS outcome,\n       count(*) AS requests\nFROM llm_requests WHERE $__timeFilter(ts) AND team IN ($team) AND model IN ($model) GROUP BY 1, 2 ORDER BY 1"
+          "rawSql": "SELECT $__timeGroupAlias(ts, $__interval),\n       CASE WHEN error_type IN ('rate_limited', 'budget_exceeded', 'model_not_allowed', 'model_not_priced') THEN 'blocked by gateway'\n            WHEN client_disconnected THEN 'client disconnected'\n            WHEN status_code >= 400 OR error_type IS NOT NULL THEN 'error' ELSE 'ok' END AS outcome,\n       count(*) AS requests\nFROM llm_requests WHERE $__timeFilter(ts) AND team = ANY(ARRAY[$team]::text[]) AND model = ANY(ARRAY[$model]::text[]) GROUP BY 1, 2 ORDER BY 1"
         }
       ],
       "fieldConfig": {
@@ -672,7 +672,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(ts, $__interval),\n       percentile_cont(0.5)  WITHIN GROUP (ORDER BY latency_ms) AS p50_latency,\n       percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95_latency,\n       percentile_cont(0.95) WITHIN GROUP (ORDER BY ttft_ms)    AS p95_time_to_first_token\nFROM llm_requests WHERE $__timeFilter(ts) AND team IN ($team) AND model IN ($model) AND status_code < 400 GROUP BY 1 ORDER BY 1"
+          "rawSql": "SELECT $__timeGroupAlias(ts, $__interval),\n       percentile_cont(0.5)  WITHIN GROUP (ORDER BY latency_ms) AS p50_latency,\n       percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95_latency,\n       percentile_cont(0.95) WITHIN GROUP (ORDER BY ttft_ms)    AS p95_time_to_first_token\nFROM llm_requests WHERE $__timeFilter(ts) AND team = ANY(ARRAY[$team]::text[]) AND model = ANY(ARRAY[$model]::text[]) AND status_code < 400 GROUP BY 1 ORDER BY 1"
         }
       ],
       "fieldConfig": {
@@ -733,7 +733,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT team, project, count(*) AS requests,\n       coalesce(sum(cost_usd), 0) AS spend_usd,\n       coalesce(avg(cost_usd), 0) AS avg_cost_per_request,\n       sum(input_tokens + cached_tokens + cache_write_tokens) AS input_tokens,\n       sum(output_tokens) AS output_tokens,\n       count(*) FILTER (WHERE status_code >= 400 OR error_type IS NOT NULL) AS errors,\n       count(*) FILTER (WHERE client_disconnected) AS disconnects\nFROM llm_requests WHERE $__timeFilter(ts) AND team IN ($team) AND model IN ($model) GROUP BY 1, 2 ORDER BY spend_usd DESC LIMIT 50"
+          "rawSql": "SELECT team, project, count(*) AS requests,\n       coalesce(sum(cost_usd), 0) AS spend_usd,\n       coalesce(avg(cost_usd), 0) AS avg_cost_per_request,\n       sum(input_tokens + cached_tokens + cache_write_tokens) AS input_tokens,\n       sum(output_tokens) AS output_tokens,\n       count(*) FILTER (WHERE status_code >= 400 OR error_type IS NOT NULL) AS errors,\n       count(*) FILTER (WHERE client_disconnected) AS disconnects\nFROM llm_requests WHERE $__timeFilter(ts) AND team = ANY(ARRAY[$team]::text[]) AND model = ANY(ARRAY[$model]::text[]) GROUP BY 1, 2 ORDER BY spend_usd DESC LIMIT 50"
         }
       ],
       "fieldConfig": {
@@ -826,7 +826,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT model, coalesce(sum(cached_tokens)::float / nullif(sum(input_tokens + cached_tokens), 0), 0) AS cache_share FROM llm_requests WHERE $__timeFilter(ts) AND team IN ($team) AND model IN ($model) GROUP BY 1 ORDER BY 2 DESC"
+          "rawSql": "SELECT model, coalesce(sum(cached_tokens)::float / nullif(sum(input_tokens + cached_tokens), 0), 0) AS cache_share FROM llm_requests WHERE $__timeFilter(ts) AND team = ANY(ARRAY[$team]::text[]) AND model = ANY(ARRAY[$model]::text[]) GROUP BY 1 ORDER BY 2 DESC"
         }
       ],
       "fieldConfig": {
@@ -878,7 +878,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT provider, model_raw AS model, count(*) AS requests,\n       count(*) FILTER (WHERE cost_usd IS NULL) AS unpriced,\n       count(*) FILTER (WHERE usage_estimated)  AS estimated_usage\nFROM llm_requests WHERE $__timeFilter(ts) AND team IN ($team) AND model IN ($model)\nGROUP BY 1, 2 HAVING count(*) FILTER (WHERE cost_usd IS NULL OR usage_estimated) > 0\nORDER BY requests DESC"
+          "rawSql": "SELECT provider, model_raw AS model, count(*) AS requests,\n       count(*) FILTER (WHERE cost_usd IS NULL) AS unpriced,\n       count(*) FILTER (WHERE usage_estimated)  AS estimated_usage\nFROM llm_requests WHERE $__timeFilter(ts) AND team = ANY(ARRAY[$team]::text[]) AND model = ANY(ARRAY[$model]::text[])\nGROUP BY 1, 2 HAVING count(*) FILTER (WHERE cost_usd IS NULL OR usage_estimated) > 0\nORDER BY requests DESC"
         }
       ],
       "fieldConfig": {
@@ -925,7 +925,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT provider, status_code, coalesce(error_type, '-') AS error_type, count(*) AS requests, max(ts) AS last_seen\nFROM llm_requests WHERE $__timeFilter(ts) AND team IN ($team) AND model IN ($model) AND (status_code >= 400 OR error_type IS NOT NULL) AND coalesce(error_type, '') NOT IN ('rate_limited', 'budget_exceeded', 'model_not_allowed', 'model_not_priced')\nGROUP BY 1, 2, 3 ORDER BY requests DESC LIMIT 50"
+          "rawSql": "SELECT provider, status_code, coalesce(error_type, '-') AS error_type, count(*) AS requests, max(ts) AS last_seen\nFROM llm_requests WHERE $__timeFilter(ts) AND team = ANY(ARRAY[$team]::text[]) AND model = ANY(ARRAY[$model]::text[]) AND (status_code >= 400 OR error_type IS NOT NULL) AND coalesce(error_type, '') NOT IN ('rate_limited', 'budget_exceeded', 'model_not_allowed', 'model_not_priced')\nGROUP BY 1, 2, 3 ORDER BY requests DESC LIMIT 50"
         }
       ],
       "fieldConfig": {
@@ -972,7 +972,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT ts, team, project, model, status_code, error_type, streamed,\n       input_tokens, cached_tokens, output_tokens, cost_usd, latency_ms, ttft_ms, usage_estimated, client_disconnected\nFROM llm_requests WHERE $__timeFilter(ts) AND team IN ($team) AND model IN ($model) ORDER BY ts DESC LIMIT 100"
+          "rawSql": "SELECT ts, team, project, model, status_code, error_type, streamed,\n       input_tokens, cached_tokens, output_tokens, cost_usd, latency_ms, ttft_ms, usage_estimated, client_disconnected\nFROM llm_requests WHERE $__timeFilter(ts) AND team = ANY(ARRAY[$team]::text[]) AND model = ANY(ARRAY[$model]::text[]) ORDER BY ts DESC LIMIT 100"
         }
       ],
       "fieldConfig": {
@@ -1166,7 +1166,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT team, project, error_type AS reason, count(*) AS refused, max(ts) AS last_seen\nFROM llm_requests WHERE $__timeFilter(ts) AND team IN ($team) AND model IN ($model) AND error_type IN ('rate_limited', 'budget_exceeded', 'model_not_allowed', 'model_not_priced')\nGROUP BY 1, 2, 3 ORDER BY refused DESC LIMIT 50"
+          "rawSql": "SELECT team, project, error_type AS reason, count(*) AS refused, max(ts) AS last_seen\nFROM llm_requests WHERE $__timeFilter(ts) AND team = ANY(ARRAY[$team]::text[]) AND model = ANY(ARRAY[$model]::text[]) AND error_type IN ('rate_limited', 'budget_exceeded', 'model_not_allowed', 'model_not_priced')\nGROUP BY 1, 2, 3 ORDER BY refused DESC LIMIT 50"
         }
       ],
       "fieldConfig": {
