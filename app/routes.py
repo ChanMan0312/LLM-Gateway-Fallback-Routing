@@ -17,3 +17,8 @@ async def openai_embeddings(request: Request):
 @router.post("/v1/messages")
 async def anthropic_messages(request: Request):
     return await request.app.state.proxy.handle(request, "anthropic")
+
+
+@router.post("/v1beta/models/gemini-3.8-flash:generateContent")
+async def gemini_messages(request: Request):
+    return await request.app.state.proxy.handle(request, "gemini")

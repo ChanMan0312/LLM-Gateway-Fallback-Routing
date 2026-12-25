@@ -20,6 +20,8 @@ class Settings:
     openai_api_key: str | None = None
     anthropic_base_url: str = "https://api.anthropic.com"
     anthropic_api_key: str | None = None
+    gemini_base_url: str = "https://generativelanguage.googleapis.com"
+    gemini_api_key: str | None = None
     inject_stream_usage: bool = True        # add stream_options.include_usage to OpenAI streams
 
     # Upstream HTTP behaviour

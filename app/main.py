@@ -16,6 +16,7 @@ from .maintenance import budget_loop, maintenance_loop
 from .pricing import PriceBook
 from .providers.anthropic import AnthropicProvider
 from .providers.openai import OpenAIProvider
+from .providers.gemini import GeminiProvider
 from .proxy import GatewayProxy
 from .routes import router
 from .writer import EventWriter
@@ -48,6 +49,7 @@ async def lifespan(app: FastAPI):
     providers = {
         "openai": OpenAIProvider(s.openai_base_url, s.openai_api_key, inject_stream_usage=s.inject_stream_usage),
         "anthropic": AnthropicProvider(s.anthropic_base_url, s.anthropic_api_key),
+        "gemini": GeminiProvider(s.gemini_base_url, s.gemini_api_key),
     }
 
     keystore = KeyStore(pool, ttl_s=s.key_cache_ttl_s)
@@ -68,6 +70,7 @@ async def lifespan(app: FastAPI):
     app.state.settings = s
     app.state.pool = pool
     app.state.keystore = keystore
+    app.state.pricebook = pricebook
     app.state.writer = writer
     app.state.proxy = GatewayProxy(
         providers=providers, http=http, writer=writer, pricebook=pricebook, max_request_bytes=s.max_request_bytes,

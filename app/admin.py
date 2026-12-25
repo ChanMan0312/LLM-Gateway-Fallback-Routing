@@ -50,7 +50,7 @@ async def audit(db, request: Request, action: str, target: str | None, detail: d
 
 
 async def audit_safe(db, request: Request, action: str, target: str | None, detail: dict | None = None) -> None:
-    """For changes that are already committed: a failed audit write is logged loudly but does not turn a
+    """For changes that are already committed: a failed audit write is logged but does not turn a
     successful change into an error response."""
     try:
         await audit(db, request, action, target, detail)
