@@ -312,12 +312,12 @@ pytest
 
 ## Roadmap
 
-- [ ] **Step 1:** Pass-through proxy for one provider
-- [ ] **Step 2:** SSE streaming with usage extraction
-- [ ] **Step 3:** Event logging and cost calculation
-- [ ] **Step 4:** Virtual keys and team attribution
-- [ ] **Step 5:** Budgets and rate limits
-- [ ] **Step 6:** Grafana dashboards and hourly rollups
+- [x] **Step 1:** Pass-through proxy for one provider
+- [x] **Step 2:** SSE streaming with usage extraction
+- [x] **Step 3:** Event logging and cost calculation
+- [x] **Step 4:** Virtual keys and team attribution
+- [x] **Step 5:** Budgets and rate limits
+- [x] **Step 6:** Grafana dashboards and hourly rollups
 - [ ] **Step 7:** Second provider (Anthropic) and adapter abstraction
 - [ ] **Step 8:** Caching, anomaly alerts, fallbacks
 - [ ] **Later:** Guardrails, SSO and RBAC, chargeback reports, audit logs

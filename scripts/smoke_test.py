@@ -1,5 +1,6 @@
 """End-to-end smoke test against a running gateway (and the mock provider behind it).
 
+    # with AUTH_MODE=off, or with AUTH_MODE=required plus  ADMIN_TOKEN=... python scripts/smoke_test.py
     uvicorn mock_provider.server:app --port 9000 &
     OPENAI_BASE_URL=http://localhost:9000 ANTHROPIC_BASE_URL=http://localhost:9000 \
         uvicorn app.main:app --port 8000 &
@@ -13,11 +14,25 @@ import httpx
 
 GW = os.getenv("GATEWAY_URL", "http://localhost:8000")
 HDR = {"x-gateway-team": "demo", "x-gateway-project": "smoke", "x-gateway-tags": "suite=smoke"}
+
+
+def with_virtual_key() -> dict:
+    """With AUTH_MODE=required (the default) a gateway key is needed; create one via the admin API.
+    Set ADMIN_TOKEN to enable this. Without it the script uses header attribution (AUTH_MODE=off)."""
+    token = os.getenv("ADMIN_TOKEN")
+    if not token:
+        return HDR
+    r = httpx.post(f"{GW}/admin/keys", headers={"authorization": f"Bearer {token}"},
+                   json={"team": "demo", "project": "smoke", "name": "smoke-test"})
+    r.raise_for_status()
+    return {"authorization": f"Bearer {r.json()['key']}", "x-gateway-tags": "suite=smoke"}
 CHAT = {"model": "gpt-4o-mini", "messages": [{"role": "user", "content": "Say hello"}]}
 CLAUDE = {"model": "claude-3-5-haiku-20241022", "max_tokens": 100, "messages": [{"role": "user", "content": "Say hello"}]}
 
 
 async def main() -> None:
+    global HDR
+    HDR = with_virtual_key()
     async with httpx.AsyncClient(base_url=GW, timeout=30) as c:
         def ok(name, cond): print(("PASS  " if cond else "FAIL  ") + name); return cond
         results = []
