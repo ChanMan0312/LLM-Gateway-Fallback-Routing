@@ -1,16 +1,20 @@
 -- =============================================================================
--- LLM Gateway: complete schema (PostgreSQL 14+). One file, safe to run repeatedly.
+-- LLM Gateway: complete schema for a FRESH database (PostgreSQL 14+).
 --
---   Fresh database : docker-compose runs this automatically (migrations/ is mounted into
---                    /docker-entrypoint-initdb.d), or:  psql "$DATABASE_URL" -f migrations/001_init.sql
+--   docker compose down -v && docker compose up --build
+--       docker-compose mounts migrations/ into /docker-entrypoint-initdb.d and Postgres runs this
+--       file once, when the data volume is empty.
+--   By hand, on an empty database:   psql "$DATABASE_URL" -f migrations/001_init.sql
+--
+--   This file does NOT upgrade an existing database. To pick up schema changes, recreate it.
+--
 --   config tables  : teams, projects, virtual_keys, model_prices
 --   event table    : llm_requests    (range-partitioned by month on ts)
 --   rollups        : usage_hourly    (dashboards)  and  budget_usage  (budget enforcement)
 --   budgets        : budget_usage, budget_alerts, budget_status (view), rebuild_budget_usage()
+--   audit          : admin_audit     (who changed teams, budgets, keys and prices)
 --   access         : grafana_ro      (read-only role for Grafana)
 -- =============================================================================
-
-SET client_min_messages = warning;   -- hide "already exists, skipping" notices on re-runs
 
 -- ---------------------------------------------------------------------------
 -- Organization + keys. Team and project come from the key; budgets can be set at three
@@ -353,6 +357,23 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------------
+-- Audit trail of changes made through the admin API / gwctl.
+-- The admin token is shared, so `actor` is a self-declared label (X-Admin-Actor header, set by gwctl
+-- from $GWCTL_ACTOR or the OS user) and client_ip is where the call came from. Useful for "who changed
+-- this and when", not proof of identity.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS admin_audit (
+    id         bigserial   PRIMARY KEY,
+    ts         timestamptz NOT NULL DEFAULT now(),
+    actor      text        NOT NULL,
+    client_ip  text,
+    action     text        NOT NULL,                  -- e.g. config.apply, key.create, price.set
+    target     text,
+    detail     jsonb       NOT NULL DEFAULT '{}'::jsonb
+);
+CREATE INDEX IF NOT EXISTS admin_audit_ts_idx ON admin_audit (ts DESC);
+
+-- ---------------------------------------------------------------------------
 -- Read-only role for Grafana. Created once; an existing role is left untouched, so a
 -- password you changed is never reset. The default password is for local development:
 -- change it in production (ALTER ROLE grafana_ro PASSWORD '...') and in grafana/datasources.yaml.
@@ -371,7 +392,7 @@ BEGIN
   EXECUTE format('GRANT CONNECT ON DATABASE %I TO grafana_ro', current_database());
 END $$;
 GRANT USAGE ON SCHEMA public TO grafana_ro;
-GRANT SELECT ON llm_requests, usage_hourly, model_prices, teams, projects, budget_status, budget_alerts TO grafana_ro;
+GRANT SELECT ON llm_requests, usage_hourly, model_prices, teams, projects, budget_status, budget_alerts, admin_audit TO grafana_ro;
 
 -- Create the first partitions right away.
 SELECT ensure_llm_requests_partitions(3);
