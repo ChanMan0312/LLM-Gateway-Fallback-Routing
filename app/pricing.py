@@ -20,7 +20,7 @@ log = logging.getLogger("gateway.pricing")
 
 _MTOK = Decimal(1_000_000)
 _QUANT = Decimal("0.00000001")
-_DATE_SUFFIX = re.compile(r"^(-\d{4}-\d{2}-\d{2}|-\d{8}|-latest)$")
+_DATE_SUFFIX = re.compile(r"^(-\d{4}-\d{2}-\d{2}|-\d{8}|-\d{3}|-latest)$")   # gpt-4o-2024-08-06, claude-...-20241022, gemini-2.0-flash-001
 
 
 @dataclass(frozen=True)

@@ -66,7 +66,9 @@ class OpenAIProvider(Provider):
     def new_tap(self) -> StreamTap:
         return OpenAITap()
 
-    def parse_json_response(self, data: dict) -> ParsedResponse:
+    def parse_json_response(self, data) -> ParsedResponse:
+        if not isinstance(data, dict):
+            return ParsedResponse()
         return ParsedResponse(
             usage=usage_from_openai(data["usage"]) if isinstance(data.get("usage"), dict) else None,
             model=data.get("model"),

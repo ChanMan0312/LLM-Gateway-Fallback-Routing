@@ -64,6 +64,8 @@ class Settings:
             anthropic_base_url=os.getenv("ANTHROPIC_BASE_URL", d.anthropic_base_url).rstrip("/"),
             anthropic_api_key=os.getenv("ANTHROPIC_API_KEY") or None,
             inject_stream_usage=_bool("INJECT_STREAM_USAGE", d.inject_stream_usage),
+            gemini_base_url=os.getenv("GEMINI_BASE_URL", d.gemini_base_url).rstrip("/"),
+            gemini_api_key=os.getenv("GEMINI_API_KEY") or None,
             connect_timeout_s=float(os.getenv("CONNECT_TIMEOUT_S", d.connect_timeout_s)),
             read_timeout_s=float(os.getenv("READ_TIMEOUT_S", d.read_timeout_s)),
             max_request_bytes=int(os.getenv("MAX_REQUEST_BYTES", d.max_request_bytes)),

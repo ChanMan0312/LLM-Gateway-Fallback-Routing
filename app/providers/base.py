@@ -29,7 +29,7 @@ def as_int(value: Any) -> int:
 
 def error_type_of(err: Any) -> str:
     if isinstance(err, dict):
-        return str(err.get("type") or err.get("code") or "error")[:100]
+        return str(err.get("type") or err.get("status") or err.get("code") or "error")[:100]
     return "error"
 
 
@@ -54,7 +54,11 @@ class StreamTap(ABC):
     def feed(self, chunk: bytes) -> None:
         for ev in self._parser.feed(chunk):
             self.event_count += 1
-            self.on_event(ev)
+            try:
+                self.on_event(ev)
+            except Exception:                               # noqa: BLE001
+                # One undecodable event must not hide the usage report that follows it in the same chunk.
+                log.debug("could not interpret a stream event", exc_info=True)
 
     @property
     def approx_output_tokens(self) -> int:
@@ -67,6 +71,7 @@ class StreamTap(ABC):
 
 class Provider(ABC):
     name: str
+    credential_query_params: frozenset[str] = frozenset()   # query parameters that carry an API key (stripped upstream)
 
     def __init__(self, base_url: str, api_key: str | None) -> None:
         self.base_url = base_url.rstrip("/")
@@ -74,6 +79,20 @@ class Provider(ABC):
 
     @abstractmethod
     def auth_headers(self, incoming: Mapping[str, str]) -> dict[str, str]: ...
+
+    def requested_model(self, endpoint: str, body: dict) -> str | None:
+        """Which model the caller asked for. Most APIs put it in the body; Gemini puts it in the URL."""
+        model = body.get("model")
+        return model if isinstance(model, str) else None
+
+    def requested_max_tokens(self, body: dict) -> int | None:
+        """The caller's output-token cap, used only to size the budget reservation."""
+        value = body.get("max_tokens") or body.get("max_completion_tokens")
+        return value if isinstance(value, int) else None
+
+    def query_credentials(self, params: Mapping[str, str]) -> dict[str, str]:
+        """Credentials a client passed in the URL, expressed as headers (see credential_query_params)."""
+        return {}
 
     def prepare_body(self, endpoint: str, body: dict) -> dict:
         """Return the body to send upstream (may be the same object when unchanged)."""
@@ -83,7 +102,9 @@ class Provider(ABC):
     def new_tap(self) -> StreamTap: ...
 
     @abstractmethod
-    def parse_json_response(self, data: dict) -> ParsedResponse: ...
+    def parse_json_response(self, data: Any) -> ParsedResponse:
+        """`data` is the decoded JSON body: a dict, or a list for APIs that stream a JSON array."""
+        ...
 
     def error_body(self, message: str, error_type: str) -> dict:
         return {"error": {"message": message, "type": error_type, "code": None}}

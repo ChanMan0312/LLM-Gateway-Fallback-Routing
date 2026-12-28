@@ -33,6 +33,7 @@ import math
 import time
 import uuid
 from dataclasses import dataclass, field
+from urllib.parse import urlencode
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import AsyncIterator
@@ -55,10 +56,10 @@ HOP_BY_HOP = {
     "te", "trailer", "trailers", "transfer-encoding", "upgrade",
 }
 # Not forwarded upstream. authorization/x-api-key are re-added by the provider adapter.
-STRIP_REQUEST = HOP_BY_HOP | {"host", "content-length", "accept-encoding", "authorization", "x-api-key"}
+STRIP_REQUEST = HOP_BY_HOP | {"host", "content-length", "accept-encoding", "authorization", "x-api-key", "x-goog-api-key"}
 # We hand httpx decoded bytes, so the encoding/length headers no longer describe what we send.
 STRIP_RESPONSE = HOP_BY_HOP | {"content-length", "content-encoding"}
-CLIENT_CREDENTIALS = ("authorization", "x-api-key")
+CLIENT_CREDENTIALS = ("authorization", "x-api-key", "x-goog-api-key")
 
 
 @dataclass
@@ -112,7 +113,7 @@ class GatewayProxy:
 
         # 1. authenticate ---------------------------------------------------------------------
         if self.keystore is not None:
-            raw_key = extract_key(request.headers, self.key_prefix)
+            raw_key = extract_key(request.headers, self.key_prefix, request.query_params)
             if raw_key is None:
                 return self._error(provider, 401, "authentication_error",
                                    f"Missing or invalid API key. Use a gateway key starting with '{self.key_prefix}'.")
@@ -158,7 +159,7 @@ class GatewayProxy:
                 raise ValueError("body must be a JSON object")
         except ValueError:
             return self._error(provider, 400, "invalid_request_error", "Request body must be a JSON object")
-        ctx.model_requested = body.get("model") if isinstance(body.get("model"), str) else None
+        ctx.model_requested = provider.requested_model(endpoint, body)
         ctx.input_estimate = len(raw) // 4          # ~4 bytes/token; only used if real usage never arrives
 
         # 4. model allow-list --------------------------------------------------------------------------
@@ -203,15 +204,20 @@ class GatewayProxy:
         headers = {k: v for k, v in request.headers.items()
                    if k not in STRIP_REQUEST and not k.startswith("x-gateway-")}
         # With virtual keys on, the client's credential is OUR key: it must never be passed upstream.
-        incoming = request.headers if ctx.identity is None else {
-            k: v for k, v in request.headers.items() if k not in CLIENT_CREDENTIALS}
+        incoming = dict(request.headers.items())
+        for name, value in provider.query_credentials(request.query_params).items():   # e.g. Gemini's ?key=
+            incoming.setdefault(name, value)
+        if ctx.identity is not None:
+            incoming = {k: v for k, v in incoming.items() if k not in CLIENT_CREDENTIALS}
         headers.update(provider.auth_headers(incoming))
         headers["accept-encoding"] = "identity"     # keep the wire bytes readable by our tap
         headers["content-type"] = "application/json"
 
         url = f"{provider.base_url}{ctx.endpoint}"
-        if request.url.query:
-            url += f"?{request.url.query}"
+        # Forward the query string (e.g. Gemini's alt=sse) but never a credential carried in it.
+        params = [(k, v) for k, v in request.query_params.multi_items() if k not in provider.credential_query_params]
+        if params:
+            url += f"?{urlencode(params)}"
 
         try:
             upstream = await self.http.send(
@@ -325,10 +331,14 @@ class GatewayProxy:
             data = json.loads(content)
         except ValueError:
             data = None
-        if isinstance(data, dict):
-            parsed = provider.parse_json_response(data)
-            model, err = parsed.model, parsed.error_type
-            usage = parsed.usage if upstream.status_code < 400 else None
+        if isinstance(data, (dict, list)):
+            try:
+                parsed = provider.parse_json_response(data)
+            except Exception:                           # noqa: BLE001  metering must never break a response
+                log.exception("could not read usage from the provider response")
+            else:
+                model, err = parsed.model, parsed.error_type
+                usage = parsed.usage if upstream.status_code < 400 else None
         if upstream.status_code >= 400 and not err:
             err = f"http_{upstream.status_code}"
 
@@ -341,8 +351,8 @@ class GatewayProxy:
         hit = self.pricebook.lookup(provider.name, ctx.model_requested)
         if hit is None:
             return Decimal(0)
-        requested = body.get("max_tokens") or body.get("max_completion_tokens")
-        out_tokens = min(requested, 2048) if isinstance(requested, int) and requested > 0 else 512
+        requested = provider.requested_max_tokens(body)
+        out_tokens = min(requested, 2048) if requested and requested > 0 else 512
         return compute_cost(Usage(input_tokens=ctx.input_estimate, output_tokens=out_tokens), hit[1])
 
     # ------------------------------------------------------------------ record

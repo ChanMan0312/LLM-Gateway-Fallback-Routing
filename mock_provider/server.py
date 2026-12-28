@@ -12,6 +12,9 @@ Pick a behaviour per request with the `x-mock-scenario` header (the gateway forw
     429     rate-limit error
     500     server error
 
+Gemini (/v1beta/models/<model>:generateContent and :streamGenerateContent) also understands:
+    thinking report 40 thinking tokens (thoughtsTokenCount), which are NOT part of candidatesTokenCount
+
 Run:  uvicorn mock_provider.server:app --port 9000
 """
 from __future__ import annotations
@@ -39,7 +42,9 @@ def _resolved(model: str) -> str:
 
 def _echo(request: Request) -> dict:
     """Reports which credential reached the 'provider' (proves the gateway never forwards its own keys)."""
-    return {"x-mock-saw-auth": request.headers.get("authorization") or request.headers.get("x-api-key") or ""}
+    return {"x-mock-saw-auth": request.headers.get("authorization") or request.headers.get("x-api-key")
+            or request.headers.get("x-goog-api-key") or "",
+            "x-mock-saw-key-param": request.query_params.get("key", "")}
 
 
 def _error(status: int, kind: str, anthropic: bool = False) -> JSONResponse:
@@ -139,3 +144,52 @@ async def messages(request: Request):
         _sse({"type": "message_stop"}, "message_stop"),
     ]
     return StreamingResponse(_deliver(events, sc), media_type="text/event-stream", headers=_echo(request))
+
+
+# ---------------------------------------------------------------------------------------------------- Gemini
+def _gemini_usage(body: dict, sc: str) -> dict:
+    prompt = max(len(json.dumps([body.get("systemInstruction"), body.get("contents", [])])) // 4, 1)
+    thoughts, cached = (40 if sc == "thinking" else 0), (prompt // 2 if sc == "cache" else 0)
+    usage = {"promptTokenCount": prompt, "candidatesTokenCount": len(WORDS), "totalTokenCount": prompt + len(WORDS) + thoughts,
+             "promptTokensDetails": [{"modality": "TEXT", "tokenCount": prompt}]}
+    if cached:
+        usage["cachedContentTokenCount"] = cached
+    if thoughts:
+        usage["thoughtsTokenCount"] = thoughts      # absent (not 0) when the model did not think, like the real API
+    return usage
+
+
+def _gemini_chunk(text: str, version: str, finish: bool = False, usage: dict | None = None) -> dict:
+    chunk = {"candidates": [{"content": {"role": "model", "parts": [{"text": text}]}, "index": 0}],
+             "modelVersion": version, "responseId": "mock-response"}
+    if finish:
+        chunk["candidates"][0]["finishReason"] = "STOP"
+    if usage:
+        chunk["usageMetadata"] = usage              # like the real API: only on the last chunk of a stream
+    return chunk
+
+
+@app.post("/v1beta/models/{model_action}")
+@app.post("/v1/models/{model_action}")
+async def gemini(model_action: str, request: Request):
+    model, _, action = model_action.rpartition(":")
+    body = await request.json()
+    sc = request.headers.get("x-mock-scenario", "")
+    if sc == "429":
+        return JSONResponse({"error": {"code": 429, "message": "mock quota exceeded", "status": "RESOURCE_EXHAUSTED"}}, status_code=429)
+    if sc == "500":
+        return JSONResponse({"error": {"code": 500, "message": "mock internal error", "status": "INTERNAL"}}, status_code=500)
+
+    version = {"gemini-2.0-flash": "gemini-2.0-flash-001"}.get(model, model)    # the API reports a pinned version
+    usage = _gemini_usage(body, sc)
+    if action == "generateContent":
+        return JSONResponse(_gemini_chunk(REPLY, version, finish=True, usage=usage), headers=_echo(request))
+    if action == "streamGenerateContent":
+        groups = [" ".join(WORDS[i:i + 3]) + " " for i in range(0, len(WORDS), 3)]
+        chunks = [_gemini_chunk(g, version, finish=(i == len(groups) - 1), usage=usage if i == len(groups) - 1 else None)
+                  for i, g in enumerate(groups)]
+        if request.query_params.get("alt") == "sse":
+            events = [b"data: " + json.dumps(c).encode() + b"\r\n\r\n" for c in chunks]        # Google separates events with CRLF
+            return StreamingResponse(_deliver(events, sc), media_type="text/event-stream", headers=_echo(request))
+        return JSONResponse(chunks, headers=_echo(request))                         # without alt=sse: a JSON array
+    return JSONResponse({"error": {"code": 404, "message": f"unknown method {action}", "status": "NOT_FOUND"}}, status_code=404)

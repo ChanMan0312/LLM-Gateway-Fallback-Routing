@@ -79,7 +79,10 @@ VALUES
     ('openai',    'gpt-4o',                 2.50, 10.00, 1.25,  NULL, '2024-01-01', 'EXAMPLE - verify'),
     ('openai',    'text-embedding-3-small', 0.02,  0.00, NULL,  NULL, '2024-01-01', 'EXAMPLE - verify'),
     ('anthropic', 'claude-3-5-haiku',       0.80,  4.00, 0.08,  1.00, '2024-01-01', 'EXAMPLE - verify'),
-    ('anthropic', 'claude-3-5-sonnet',      3.00, 15.00, 0.30,  3.75, '2024-01-01', 'EXAMPLE - verify')
+    ('anthropic', 'claude-3-5-sonnet',      3.00, 15.00, 0.30,  3.75, '2024-01-01', 'EXAMPLE - verify'),
+    -- Gemini: text/image/video input rate. Cached tokens are billed at the input price until you set a cached price.
+    ('gemini',    'gemini-3.1-flash-lite',  0.25,  1.50, NULL,  NULL, '2024-01-01', 'EXAMPLE - verify'),
+    ('gemini',    'gemini-3-flash-preview', 0.50,  3.00, NULL,  NULL, '2024-01-01', 'EXAMPLE - verify')
 ON CONFLICT DO NOTHING;
 
 -- ---------------------------------------------------------------------------

@@ -78,7 +78,9 @@ class AnthropicProvider(Provider):
     def new_tap(self) -> StreamTap:
         return AnthropicTap()
 
-    def parse_json_response(self, data: dict) -> ParsedResponse:
+    def parse_json_response(self, data) -> ParsedResponse:
+        if not isinstance(data, dict):
+            return ParsedResponse()
         return ParsedResponse(
             usage=usage_from_anthropic(data["usage"]) if isinstance(data.get("usage"), dict) else None,
             model=data.get("model"),

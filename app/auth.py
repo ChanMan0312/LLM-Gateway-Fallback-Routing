@@ -30,8 +30,9 @@ def hash_key(raw: str) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
-def extract_key(headers: Mapping[str, str], prefix: str) -> str | None:
-    """OpenAI SDKs send `Authorization: Bearer`; Anthropic SDKs send `x-api-key`.
+def extract_key(headers: Mapping[str, str], prefix: str, query_params: Mapping[str, str] | None = None) -> str | None:
+    """OpenAI SDKs send `Authorization: Bearer`; Anthropic SDKs send `x-api-key`; Google SDKs send `x-goog-api-key`
+    (and the Gemini REST API also accepts `?key=`).
     A key without our prefix (e.g. someone pasting a real provider key) is treated as absent,
     so real provider keys are never accepted, logged or forwarded."""
     auth = headers.get("authorization", "")
@@ -39,8 +40,11 @@ def extract_key(headers: Mapping[str, str], prefix: str) -> str | None:
         token = auth[7:].strip()
         if token.startswith(prefix):
             return token
-    token = (headers.get("x-api-key") or "").strip()
-    return token if token.startswith(prefix) else None
+    for token in (headers.get("x-api-key"), headers.get("x-goog-api-key"), (query_params or {}).get("key")):
+        token = (token or "").strip()
+        if token.startswith(prefix):
+            return token
+    return None
 
 
 @dataclass(frozen=True)
