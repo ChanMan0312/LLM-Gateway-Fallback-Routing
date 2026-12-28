@@ -113,16 +113,16 @@ flowchart TD
 | Gateway | Python, FastAPI, `httpx` (async streaming) |
 | Database | PostgreSQL (config, events, rollups) |
 | Event pipeline | `asyncio.Queue` with a background batch writer |
-| Dashboard | Grafana (or Metabase / Streamlit) |
+| Dashboard | Grafana |
 | Local environment | Docker Compose |
 
-Postgres is intentionally the only datastore. It is enough for a learning project and for real workloads up to many millions of requests per month. See [Design notes](#design-notes) for how this could scale.
+Postgres is intentionally the only datastore. It is enough for a real workloads up to many millions of requests per month. See [Design notes](#design-notes) for how this could scale.
 
 ## Quick start
 
 ### Prerequisites
 - Docker and Docker Compose
-- At least one provider API key (OpenAI or Anthropic), or use the [mock provider](#testing-without-spending-money)
+- At least one provider API key (OpenAI, Anthropic or Gemini), or use the [mock provider](#testing-without-spending-money)
 
 ### Run it
 
