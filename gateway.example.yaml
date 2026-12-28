@@ -1,0 +1,45 @@
+# gateway.yaml: teams, projects, budgets and model prices as code.
+#
+#   python cli/gwctl.py plan  -f gateway.yaml     show what would change (changes nothing)
+#   python cli/gwctl.py apply -f gateway.yaml     show the plan, ask, then apply it in one transaction
+#   python cli/gwctl.py export -o gateway.yaml    start from what is live right now
+#
+# Rules
+#   * Everything listed here is created or updated to match.
+#   * A team or project WITHOUT monthly_budget_usd is UNLIMITED. Deleting a budget line therefore removes
+#     the limit (the plan flags this and `apply` asks you to confirm).
+#   * Anything not listed is left alone. Nothing is ever deleted.
+#   * Budgets are USD per calendar month (UTC), at most 4 decimals. 0 blocks all spending.
+#   * Prices are USD per 1M tokens. A changed price becomes a new version that applies from now on;
+#     requests already logged keep the cost they were charged.
+#   * Keys are secrets and are managed with `gwctl keys ...`, not in this file.
+#   * Typos are errors: an unknown field name is rejected instead of being ignored.
+
+teams:
+  search:
+    monthly_budget_usd: 500
+    projects:
+      autocomplete:
+        monthly_budget_usd: 100
+      rerank: {}               # no budget: unlimited (still bounded by the team budget above)
+  support:
+    monthly_budget_usd: 200
+  research: {}                 # unlimited
+
+# EXAMPLE prices. Check them against each provider's pricing page before relying on any cost figure.
+prices:
+  openai:
+    gpt-4o-mini:
+      input_per_mtok: 0.15
+      output_per_mtok: 0.60
+      cached_input_per_mtok: 0.075       # omit to bill cached tokens at the input price
+    gpt-4o:
+      input_per_mtok: 2.50
+      output_per_mtok: 10.00
+      cached_input_per_mtok: 1.25
+  anthropic:
+    claude-3-5-haiku:
+      input_per_mtok: 0.80
+      output_per_mtok: 4.00
+      cached_input_per_mtok: 0.08
+      cache_write_per_mtok: 1.00         # prompt-cache writes (Anthropic)
